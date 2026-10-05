@@ -1,0 +1,14 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Personal settings and secrets: never commit these
+/config*.json
+!/config.example.json
+/secrets/
+
+# Output
+/dist/
+*.zip.part

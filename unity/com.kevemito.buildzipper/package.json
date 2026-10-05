@@ -1,0 +1,10 @@
+{
+  "name": "com.kevemito.buildzipper",
+  "version": "1.0.0",
+  "displayName": "Build Zipper",
+  "description": "Windows ve macOS build'lerini tek tıkla alır, zipler; Google Drive'a ve GitHub Releases'a versiyonlu olarak yükler. Yükleme için buildZipper reposundaki Python aracını kullanır.",
+  "unity": "2021.3",
+  "author": {
+    "name": "Kevemito0"
+  }
+}
