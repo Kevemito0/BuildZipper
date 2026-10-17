@@ -165,14 +165,19 @@ namespace BuildZipper.Editor
             targets.Sort((a, b) => (b == active).CompareTo(a == active));
 
             string windowsFolder = null, macApp = null;
+            var failed = new List<string>();
             IsBuilding = true;
             try
             {
+                // A failed platform doesn't stop the others; the user decides below what to upload.
                 foreach (BuildTarget target in targets)
                 {
                     string location = target == BuildTarget.StandaloneOSX ? MacAppPath(version) : WindowsExePath(version);
                     if (!BuildPlayer(target, location, scenes, settings.developmentBuild))
-                        return;
+                    {
+                        failed.Add(target == BuildTarget.StandaloneOSX ? "macOS" : "Windows");
+                        continue;
+                    }
                     if (target == BuildTarget.StandaloneOSX)
                         macApp = location;
                     else
@@ -182,6 +187,20 @@ namespace BuildZipper.Editor
             finally
             {
                 IsBuilding = false;
+            }
+
+            if (windowsFolder == null && macApp == null)
+                return;
+            if (upload && failed.Count > 0)
+            {
+                string built = windowsFolder != null ? "Windows" : "macOS";
+                bool uploadRest = !Application.isBatchMode && EditorUtility.DisplayDialog(DialogTitle,
+                    $"{string.Join(", ", failed)} build'i başarısız oldu, {built} build'i hazır.\n\n" +
+                    $"{built} build'ini şimdi yükleyeyim mi? Hatayı düzeltince 'Mevcut Build'i Yükle' ile " +
+                    "diğerini aynı release'e ekleyebilirsin.",
+                    $"{built}'u Yükle", "Yükleme");
+                if (!uploadRest)
+                    return;
             }
 
             if (upload)
