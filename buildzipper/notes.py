@@ -1,7 +1,7 @@
 """Release description (body) text.
 
 Each download line ends with a hidden marker such as <!-- bz:Windows -->. When the same
-version is uploaded again (or Windows and macOS are uploaded separately), only that
+version is uploaded again (or platforms are uploaded from different computers), only that
 platform's line is replaced and everything else in the description is kept.
 """
 
@@ -12,25 +12,29 @@ from datetime import datetime
 
 from .naming import format_size
 
-DOWNLOADS_HEADING = "## İndir"
+DOWNLOADS_HEADING = "## Downloads"
 _MARKER_RE = re.compile(r"<!-- bz:([A-Za-z0-9_-]+) -->\s*$")
 
 
-def download_line(platform: str, file_name: str, size: int, drive_link: str | None = None) -> str:
+def download_line(
+    platform: str, file_name: str, size: int, drive_link: str | None = None, sha256: str | None = None
+) -> str:
     line = f"- **{platform}** — `{file_name}` ({format_size(size)})"
     if drive_link:
         line += f" · [Google Drive]({drive_link})"
+    if sha256:
+        line += f" · SHA-256 `{sha256}`"
     return f"{line} <!-- bz:{platform} -->"
 
 
-def new_body(lines: dict[str, str], *, notes: str = "", unity_version: str = "", now: datetime | None = None) -> str:
+def new_body(lines: dict[str, str], *, notes: str = "", engine: str = "", now: datetime | None = None) -> str:
     out = [DOWNLOADS_HEADING, "", *lines.values()]
     if notes.strip():
-        out += ["", "## Notlar", "", notes.strip()]
+        out += ["", "## Notes", "", notes.strip()]
     footer = (now or datetime.now()).strftime("%Y-%m-%d %H:%M")
-    if unity_version:
-        footer = f"Unity {unity_version} · {footer}"
-    out += ["", f"<sub>{footer} · buildZipper ile yüklendi</sub>"]
+    if engine:
+        footer = f"{engine} · {footer}"
+    out += ["", f"<sub>{footer} · uploaded with buildZipper</sub>"]
     return "\n".join(out) + "\n"
 
 

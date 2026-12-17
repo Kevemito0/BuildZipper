@@ -1,232 +1,164 @@
-# buildZipper
+<div align="center">
 
-Unity'de **tek tıkla** Windows ve macOS build'i alır, zipler ve:
+# 📦 buildZipper
 
-- **Google Drive**'a versiyon klasörüne yükler,
-- **GitHub → Releases** sayfasına `v1.2.0` gibi versiyonlu bir release olarak ekler.
+**One click in Unity or Godot → your game is built, zipped and published as a versioned release.**
 
-```
-Unity: Tools ▸ Build Zipper ▸ "Build Al + Yükle"
-        │
-        ├─ Builds/1.2.0/Windows/Oyun.exe
-        └─ Builds/1.2.0/macOS/Oyun.app
-                │
-                ▼  (terminal penceresinde çalışır)
-          zip ──► Google Drive                    ──► GitHub Releases
-                  Oyun Buildleri/                     v1.2.0
-                    v1.2.0/                             ├─ Oyun_v1.2.0_Windows.zip
-                      Oyun_v1.2.0_Windows.zip           └─ Oyun_v1.2.0_macOS.zip
-                      Oyun_v1.2.0_macOS.zip
-```
+Builds Windows, macOS and Linux versions of your game, zips them correctly, and uploads them to
+**GitHub Releases** and **Google Drive**, with download links and checksums written into the release.
 
-Release açıklamasına her platformun Drive linki ve dosya boyutu otomatik yazılır. Aynı versiyonu
-tekrar yüklersen dosyalar **güncellenir** (kopya oluşmaz). Windows'u bir bilgisayardan, macOS'u
-başka bir bilgisayardan yüklersen ikisi de aynı release'te toplanır.
+[![Tests](https://github.com/Kevemito0/buildZipper/actions/workflows/tests.yml/badge.svg)](https://github.com/Kevemito0/buildZipper/actions/workflows/tests.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Unity 2021.3+](https://img.shields.io/badge/Unity-2021.3%2B-000000?logo=unity)
+![Godot 4.2+](https://img.shields.io/badge/Godot-4.2%2B-478CBF?logo=godotengine&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+[Quick start](#-quick-start) · [Unity](docs/unity.md) · [Godot](docs/godot.md) · [Command line](docs/cli.md) · [Security](SECURITY.md) · [Troubleshooting](docs/troubleshooting.md)
+
+</div>
 
 ---
 
-## 1. Gerekenler
+## Why?
+
+Sending a new build to playtesters usually means: build for each platform, find the right
+folder, zip it (and on macOS, fix the permissions that zipping on Windows breaks), upload it
+somewhere, copy the links, write a changelog… every single time.
+
+buildZipper turns all of that into **one button** inside the editor:
 
 | | |
 |---|---|
-| **Python 3.9+** | Windows: [python.org](https://www.python.org/downloads/) → kurulumda **"Add python.exe to PATH"** kutusunu işaretle. Mac: Terminal'de `python3 --version` yaz; yoksa python.org'dan kur. |
-| **Unity 2021.3+** | |
-| **Build modülleri** | Unity Hub → Installs → Unity sürümün → ⚙ → *Add modules*: Windows'taysan **Mac Build Support (Mono)**, Mac'teysen **Windows Build Support (Mono)**. |
+| 🎮 **Unity and Godot** | Editor windows for Unity 2021.3+ and Godot 4.2+, plus a command line tool for anything else. |
+| 🖥️ **Windows, macOS, Linux** | Builds every platform from one computer (Windows → Mac works too). |
+| 🏷️ **Versioned releases** | Version `1.2.0` becomes the GitHub release `v1.2.0`, with `+ Patch / + Minor / + Major` buttons. |
+| ☁️ **GitHub Releases + Google Drive** | Use one or both. Download links, sizes and SHA-256 checksums are written into the release. |
+| 🔁 **Safe to re-run** | Uploading the same version again replaces the files instead of duplicating them. Builds from different computers end up in the same release. |
+| 🍏 **macOS-correct zips** | Executable bits and symlinks are kept, so `.app` bundles zipped on Windows still open on a Mac. |
+| 🔒 **Secure by default** | Tokens stay out of config files and logs, secret files are private, Drive access is limited to files the tool made. [More](#-security) |
 
-> **Önemli:** Bir bilgisayardan diğer işletim sistemine build alırken *Player Settings → Other Settings →
-> Scripting Backend* **Mono** olmalı. IL2CPP ile Windows'tan Mac build'i (ve tersi) alınamaz.
+## How it works
 
-## 2. Kurulum (bir kerelik)
-
-### 2.1 buildZipper'ı indir ve kur
-
-Bu repoyu kalıcı bir yere indir (Code → Download ZIP ya da `git clone`). Örnek: `C:\Tools\buildZipper`
-veya `~/Tools/buildZipper`.
-
-- **Windows:** `setup.bat` dosyasına çift tıkla.
-- **Mac:** Terminal'i aç → `cd ~/Tools/buildZipper` → `bash setup.sh`
-
-Bu adım Python paketlerini kurar, `config.json` ve `secrets/` klasörünü oluşturur.
-
-### 2.2 Google Drive bağlantısı
-
-Google'a "bu program benim Drive'ıma dosya yükleyebilir" iznini vermek için bir kerelik bir OAuth
-anahtarı oluşturman gerekiyor (ücretsiz):
-
-1. [console.cloud.google.com](https://console.cloud.google.com/) → üstteki proje seçicisi → **New project** → ad: `buildZipper` → *Create*. Oluşan projeyi seç.
-2. Üstteki arama kutusuna **Google Drive API** yaz → **Enable**.
-3. Sol menü **APIs & Services → OAuth consent screen** (*Google Auth Platform*) → **Get started**:
-   - App name: `buildZipper`, support email: kendi Gmail'in
-   - Audience: **External**
-   - Contact information: kendi e-postan → kabul et → **Create**
-4. **Audience** sayfası → **Publish app** → *Confirm*.
-   (Yayınlamazsan "Test users" kısmına kendi Gmail'ini eklemen gerekir ve Google **7 günde bir** yeniden giriş ister.)
-5. **Clients** sayfası → **Create client** → Application type: **Desktop app** → *Create* →
-   **Download JSON**. İnen dosyanın adını `credentials.json` yap ve `buildZipper/secrets/` klasörüne koy.
-6. Giriş yap: Unity penceresindeki **Google'a Giriş Yap** butonu (bkz. 2.5) ya da
-   `buildzipper.bat auth` (Mac: `./buildzipper.sh auth`). Tarayıcı açılır → hesabını seç → izin ver.
-   - *"Google hasn't verified this app"* uyarısı çıkarsa: **Advanced → Go to buildZipper**. Uygulama senin, güvenli.
-
-> Araç sadece `drive.file` iznini ister: **yalnızca kendi oluşturduğu** dosya ve klasörleri görebilir,
-> Drive'ındaki diğer dosyalara erişemez. Ana klasörü Drive'da istediğin yere taşıyabilirsin.
-
-### 2.3 GitHub token
-
-Release'ler hangi repoya gidecekse (genelde oyunun reposu) o repo için bir token oluştur:
-
-1. GitHub → sağ üst profil fotoğrafı → **Settings** → en altta **Developer settings** →
-   **Personal access tokens → Fine-grained tokens** → **Generate new token**.
-2. Token name: `buildZipper`, Expiration: istediğin süre (dolunca yenisini oluşturursun).
-3. Repository access: **Only select repositories** → oyununun reposunu seç.
-4. Permissions → Repository permissions → **Contents: Read and write**.
-5. **Generate token** → `github_pat_...` ile başlayan token'ı kopyala.
-
-> Oyunun GitHub'da değilse release'ler için ayrı bir repo açabilirsin (ör. `OyunAdi-builds`).
-> Repoda en az bir commit olmalı (README ile oluşturman yeterli).
-
-### 2.4 `config.json`'u düzenle
-
-`buildZipper/config.json` dosyasını not defteriyle aç:
-
-```json
-{
-  "product_name": "",
-  "output_dir": "dist",
-  "google_drive": {
-    "enabled": true,
-    "root_folder": "Oyun Buildleri",
-    "share_with_link": true,
-    "credentials_file": "secrets/credentials.json",
-    "token_file": "secrets/token.json"
-  },
-  "github": {
-    "enabled": true,
-    "repo": "Kevemito0/OYUN-REPON",
-    "token": "github_pat_BURAYA_YAPISTIR",
-    "tag_prefix": "v",
-    "target": "",
-    "draft": false,
-    "prerelease": false
-  }
-}
+```mermaid
+flowchart LR
+    A["Unity window / Godot dock<br/>(click 'Build + Upload')"] --> B["Build or export<br/>Windows · macOS · Linux"]
+    B --> C["Zip each platform<br/>MyGame_v1.2.0_Windows.zip …"]
+    C --> D["GitHub Releases<br/>release v1.2.0"]
+    C --> E["Google Drive<br/>Game Builds/v1.2.0/"]
 ```
 
-| Alan | Açıklama |
+The editor plugins do the building; a small Python tool (this repository) does the zipping and
+uploading in a terminal window, so you can watch the progress and keep working in the editor.
+
+**The result** on your repository's Releases page:
+
+> ### My Game v1.2.0
+> #### Downloads
+> - **Windows** — `My_Game_v1.2.0_Windows.zip` (182.4 MB) · [Google Drive](#) · SHA-256 `9f2c…`
+> - **macOS** — `My_Game_v1.2.0_macOS.zip` (190.1 MB) · [Google Drive](#) · SHA-256 `41ab…`
+> - **Linux** — `My_Game_v1.2.0_Linux.zip` (176.8 MB) · [Google Drive](#) · SHA-256 `c07e…`
+> #### Notes
+> New level, fixed the jump bug.
+
+## 🚀 Quick start
+
+**You need:** [Python 3.10+](https://www.python.org/downloads/) (on Windows tick *"Add python.exe to PATH"*),
+and Unity 2021.3+ or Godot 4.2+.
+
+### 1. Download and install the tool (once per computer)
+
+Download this repository to a permanent folder (**Code → Download ZIP**, or `git clone`), e.g.
+`C:\Tools\buildZipper` or `~/Tools/buildZipper`, then:
+
+- **Windows:** double-click **`setup.bat`**
+- **macOS / Linux:** open a terminal in the folder and run `bash setup.sh`
+
+### 2. Answer the setup wizard
+
+At the end of the setup a short wizard asks:
+
+1. **Upload to GitHub Releases?** → the repository for the releases (`your-name/your-game`) and a
+   GitHub token. Creating the token takes a minute: **[docs/github.md](docs/github.md)**.
+2. **Upload to Google Drive?** → a folder name, and whether to share builds by link.
+   Drive needs a free one-time Google setup: **[docs/google-drive.md](docs/google-drive.md)**.
+
+You can run the wizard again anytime with `buildzipper init` (or the **Setup Wizard** button in the editor).
+
+### 3. Add the plugin to your game
+
+| Unity | Godot |
 |---|---|
-| `product_name` | Boşsa Unity'deki *Product Name* kullanılır. |
-| `output_dir` | Komut satırından kullanırken zip'lerin konacağı klasör. (Unity'den çalışınca zip'ler `Builds/<versiyon>/` içine konur.) |
-| `google_drive.root_folder` | Drive'daki ana klasör. İçinde her versiyon için `v1.2.0` gibi bir klasör açılır. |
-| `google_drive.share_with_link` | `true`: linke sahip herkes indirebilir (test edenlere link atmak için). |
-| `github.repo` | `kullanici/repo` (ya da repo linki). |
-| `github.token` | 2.3'te oluşturduğun token. Boş bırakırsan `GITHUB_TOKEN` ortam değişkeni kullanılır. |
-| `github.tag_prefix` | Versiyonun önüne eklenir: `1.2.0` → `v1.2.0`. |
-| `github.target` | Boş: varsayılan branch'in son commit'i etiketlenir. İstersen branch adı yaz. |
-| `github.draft` | `true`: release taslak olarak oluşur, GitHub'da sen "Publish" dersin. |
-| `github.prerelease` | `true`: release "Pre-release" olarak işaretlenir. |
-| `*.enabled` | `false` yaparak Drive'ı ya da GitHub'ı tamamen kapatabilirsin. |
+| **Window → Package Manager → + → Add package from disk…** → choose `unity/com.kevemito.buildzipper/package.json`. Then **Tools → Build Zipper → Open Window**. | Copy `godot/addons/buildzipper` into your project's `addons/` folder → **Project → Project Settings → Plugins** → enable **buildZipper**. The dock appears on the right. |
+| [Full Unity guide →](docs/unity.md) | [Full Godot guide →](docs/godot.md) |
 
-Birden fazla oyunun varsa `config-oyun2.json` gibi ayrı dosyalar oluşturup Unity penceresindeki
-**Ayar dosyası** alanından seçebilirsin. `config*.json` ve `secrets/` git'e **eklenmez** (token içerir).
+Point the plugin at the buildZipper folder if it asks, click **Check Setup**, and you should see ✓ marks.
 
-### 2.5 Unity'ye ekle
+### 4. Ship it
 
-Oyun projende **Window → Package Manager → `+` → Add package from disk...** →
-`buildZipper/unity/com.kevemito.buildzipper/package.json` dosyasını seç.
+Set the version, tick the platforms, optionally write release notes, and click **Build + Upload**
+(Unity) or **Export + Upload** (Godot). A terminal window shows the progress and prints the
+release and Drive links when it's done.
 
-Sonra **Tools → Build Zipper → Pencereyi Aç**. Pencerede **"Hazır: ..."** mesajını görmelisin.
-**Ayarları Kontrol Et** butonuna bas: açılan terminalde Drive ve GitHub için ✓ görmelisin.
+> **No Unity or Godot?** The tool works on its own too:
+> `buildzipper upload --version 1.2.0 --windows path/to/WindowsBuild --mac path/to/MyGame.app` → [docs/cli.md](docs/cli.md)
 
-> Alternatif: repo public ise **Add package from git URL...** →
-> `https://github.com/Kevemito0/buildZipper.git?path=/unity/com.kevemito.buildzipper`.
-> Bu durumda pencerede **buildZipper klasörü** alanından indirdiğin klasörü seçmen gerekir.
+## 🔒 Security
 
-Oyun reposunun `.gitignore` dosyasına `Builds/` satırını eklemeyi unutma.
+buildZipper handles credentials for your GitHub and Google accounts, so it is careful with them:
 
-## 3. Kullanım
+- **Tokens stay out of `config.json`.** The wizard saves the GitHub token to `secrets/github_token.txt`
+  (or use the `BUILDZIPPER_GITHUB_TOKEN` environment variable). `config*.json` and `secrets/` are git-ignored.
+- **Private secret files.** On macOS/Linux token files are created readable only by you (`600`).
+- **Tokens never appear in output.** Anything that looks like a GitHub or Google token is masked in logs and errors.
+- **Minimal access.** Google Drive uses the `drive.file` scope: the tool only sees files it created itself.
+  A fine-grained GitHub token limited to one repository with *Contents: read & write* is all it needs.
+- **Private by default.** Drive link sharing is **off** unless you turn it on.
+- **Build checks.** Warns if a build folder contains files that look like keys or credentials (`.env`, `*.pem`, `credentials.json`…)
+  and publishes a SHA-256 checksum for every download.
 
-**Tools → Build Zipper → Pencereyi Aç**
+Details and how to report a vulnerability: **[SECURITY.md](SECURITY.md)**.
 
-1. **Versiyon**: `1.2.0` yaz ya da **+ Patch / + Minor / + Major** butonlarıyla artır
-   (Unity'nin *Player Settings → Version* alanıyla aynıdır).
-2. Platformları seç (Windows / macOS), istersen release notu yaz.
-3. **Build Al + Yükle** → Unity iki build'i de alır, sonra bir **terminal penceresi** açılır ve
-   zipleme + yükleme ilerlemesini orada görürsün. Bittiğinde Drive klasörü ve GitHub release linki yazılır.
+## Documentation
 
-| Buton | Ne yapar |
+| Guide | |
 |---|---|
-| **Build Al + Yükle** | Seçili platformların build'ini `Builds/<versiyon>/` içine alır, zipler, yükler. |
-| **Sadece Build Al** | Sadece build alır, yüklemez. |
-| **Mevcut Build'i Yükle** | Bu versiyonun daha önce alınmış build'lerini yükler (build tekrar alınmaz). |
-| **Google'a Giriş Yap** | Bir kerelik Google girişi. |
-| **Ayarları Kontrol Et** | Drive ve GitHub erişimini test eder. |
-| **Build Klasörünü Aç** | `Builds/<versiyon>/` klasörünü açar. |
+| [Unity guide](docs/unity.md) | Install, window reference, auto-upload of normal builds |
+| [Godot guide](docs/godot.md) | Install, export presets, dock reference, export templates |
+| [GitHub token](docs/github.md) | Create a fine-grained token for releases |
+| [Google Drive](docs/google-drive.md) | One-time Google Cloud setup |
+| [Command line & config](docs/cli.md) | All commands, options and `config.json` fields |
+| [Troubleshooting](docs/troubleshooting.md) | macOS "app is damaged", 403/404 errors, export templates… |
 
-**"File > Build Settings'ten alınan build'leri de yükle"** seçeneğini açarsan, Unity'nin normal
-*Build* butonuyla aldığın her Windows/macOS build'i de otomatik olarak yüklenir. Bu durumda
-build'i **boş bir klasöre** al: Windows'ta .exe'nin bulunduğu klasördeki her şey zip'e girer.
-
-Release'ler: `https://github.com/<kullanici>/<repo>/releases` (repo ana sayfasında sağdaki **Releases** kısmı).
-
-## 4. Komut satırından kullanım
-
-Unity olmadan, elindeki build klasörlerini de yükleyebilirsin:
-
-```bat
-:: Windows
-buildzipper.bat upload --version 1.2.0 --windows "D:\Buildler\Windows" --mac "D:\Buildler\Mac\Oyun.app"
-```
-
-```bash
-# Mac
-./buildzipper.sh upload --version 1.2.0 --windows ~/Buildler/Windows --mac ~/Buildler/Mac/Oyun.app
-```
-
-| Seçenek | |
-|---|---|
-| `--version` | Zorunlu. `1.2.0` → release `v1.2.0` |
-| `--windows` | Windows build klasörü (ya da içindeki `.exe`) |
-| `--mac` | `.app` ya da onu içeren klasör |
-| `--name` | Oyun adı (zip adlarında ve release başlığında kullanılır) |
-| `--notes` / `--notes-file` | Release notu |
-| `--no-drive` / `--no-github` | Birini atla |
-| `--zip-only` | Sadece zip oluştur |
-| `--config` | Farklı ayar dosyası |
-
-Diğer komutlar: `auth` (Google girişi, `--force` ile hesabı değiştir), `check` (ayarları kontrol et).
-
-## 5. Sorunlar ve çözümleri
-
-- **Mac'te "Oyun hasar görmüş / açılamıyor" uyarısı** — İmzasız (notarize edilmemiş) uygulamalar
-  internetten indirilince macOS bunu söyler. Test eden kişi Terminal'de bir kere
-  `xattr -cr ~/Downloads/Oyun.app` çalıştırmalı (ya da sağ tık → **Aç**). Zip, Windows'ta alınan
-  Mac build'lerinde bile çalıştırma iznini doğru ayarlar.
-- **Google her hafta yeniden giriş istiyor** — 2.2'deki *Publish app* adımını yap, sonra
-  `auth --force` ile tekrar giriş yap.
-- **GitHub 404 / 403** — `github.repo` adını ve token'ın o repo için *Contents: Read and write*
-  izni olduğunu kontrol et. Token'ın süresi dolmuşsa yenisini oluştur.
-- **"2 GB'tan küçük olmalı"** — GitHub her release dosyası için 2 GB sınırı koyar. Bu durumda dosya
-  sadece Drive'a yüklenir.
-- **Bir yer hata verirse** — diğeri yine de yüklenir; sorunu düzeltip aynı işlemi tekrar çalıştır,
-  zaten yüklenmiş dosyalar güncellenir.
-- **Build modülü yüklü değil** — 1. bölümdeki modülleri Unity Hub'dan ekle.
-- **Terminalde Türkçe karakterler bozuk** — sadece görüntü sorunu, yüklemeyi etkilemez.
-
-## 6. Proje yapısı
+## Project structure
 
 ```
 buildZipper/
-├─ buildzipper/                 Python aracı
-│  ├─ cli.py                    komutlar (upload / auth / check)
-│  ├─ zipper.py                 zipleme (macOS izinleri, gereksiz Unity klasörlerini atlama)
-│  ├─ gdrive.py                 Google Drive yükleme
-│  ├─ github_release.py         GitHub Releases yükleme
-│  └─ notes.py                  release açıklaması
-├─ unity/com.kevemito.buildzipper/   Unity editör eklentisi (Tools ▸ Build Zipper)
-├─ tests/                       testler: .venv/bin/python -m pip install pytest && .venv/bin/python -m pytest
-├─ config.example.json          örnek ayar dosyası
-├─ setup.bat / setup.sh         kurulum
-└─ buildzipper.bat / .sh        komut satırı kısayolu
+├─ buildzipper/                      Python tool (zips and uploads)
+│  ├─ cli.py                         commands: init / upload / godot / auth / check
+│  ├─ zipper.py                      zipping (macOS/Linux permissions, skips Unity "DoNotShip" folders)
+│  ├─ godot.py                       Godot project/preset reading and headless export
+│  ├─ github_release.py              GitHub Releases API
+│  ├─ gdrive.py                      Google Drive API
+│  ├─ security.py                    token masking, private files, secret scan, checksums
+│  └─ notes.py                       release description
+├─ unity/com.kevemito.buildzipper/   Unity editor package  (Tools ▸ Build Zipper)
+├─ godot/addons/buildzipper/         Godot 4 editor plugin (buildZipper dock)
+├─ tests/                            pytest suite (fake GitHub / Drive / Godot back ends)
+├─ docs/                             guides
+├─ setup.bat / setup.sh              one-time setup
+└─ buildzipper.bat / buildzipper.sh  command line launcher
 ```
 
-Zip'lerken Unity'nin dağıtılmaması gereken `*_BurstDebugInformation_DoNotShip` ve
-`*_BackUpThisFolder_ButDontShipItWithYourGame` klasörleri otomatik atlanır.
+## Development
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+The tests run the whole upload flow against fake GitHub, Google Drive and Godot back ends, so no
+accounts are needed. CI runs them on Windows, macOS and Linux.
+
+## License
+
+[MIT](LICENSE) — free to use in personal and commercial projects.

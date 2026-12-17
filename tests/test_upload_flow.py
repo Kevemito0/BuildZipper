@@ -106,9 +106,11 @@ class FakeDrive:
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("BUILDZIPPER_GITHUB_TOKEN", raising=False)
     config = tmp_path / "config.json"
     config.write_text(
-        json.dumps({"google_drive": {"root_folder": "Buildler"}, "github": {"repo": "me/game", "token": "t"}}),
+        json.dumps({"google_drive": {"root_folder": "Builds", "share_with_link": True}, "github": {"repo": "me/game", "token": "t"}}),
         encoding="utf-8",
     )
     win = tmp_path / "Builds" / "Windows"
@@ -133,7 +135,7 @@ def setup(tmp_path, monkeypatch):
 
 def test_upload_both_platforms(setup, capsys):
     code = setup["run"]("--version", "1.0.0", "--name", "Gölge Oyunu", "--windows", str(setup["win"]),
-                        "--mac", str(setup["mac"]), "--notes", "İlk sürüm")
+                        "--mac", str(setup["mac"]), "--notes", "First release")
     assert code == 0, capsys.readouterr().out
 
     zips = sorted(p.name for p in (setup["tmp"] / "zips").iterdir())
@@ -146,7 +148,7 @@ def test_upload_both_platforms(setup, capsys):
     (release,) = setup["github"].releases
     assert release["tag_name"] == "v1.0.0" and release["name"] == "Gölge Oyunu v1.0.0"
     assert sorted(a["name"] for a in release["assets"]) == zips
-    assert "İlk sürüm" in release["body"]
+    assert "First release" in release["body"]
     assert release["body"].count("drive.google.com") == 2
 
 
@@ -165,13 +167,13 @@ def test_platforms_uploaded_separately_end_up_in_one_release(setup):
 
 def test_drive_failure_does_not_stop_github(setup, monkeypatch, capsys):
     def broken(*a, **k):
-        raise gdrive.DriveError("giriş yok")
+        raise gdrive.DriveError("not signed in")
 
     monkeypatch.setattr(gdrive, "load_credentials", broken)
     code = setup["run"]("--version", "3.0", "--windows", str(setup["win"]))
     out = capsys.readouterr().out
     assert code == 1
-    assert "giriş yok" in out and "Google Drive" in out
+    assert "not signed in" in out and "Google Drive" in out
     assert setup["github"].releases[0]["assets"][0]["name"] == "Game_v3.0_Windows.zip"
 
 
@@ -230,9 +232,9 @@ class FakeService:
 def test_drive_client_creates_folder_and_escapes_names():
     service = FakeService()
     client = DriveClient(None, service=service)
-    assert client.find_or_create_folder("Oyun's Builds", parent_id="root1") == "new"
+    assert client.find_or_create_folder("Game's Builds", parent_id="root1") == "new"
     query = service.log[0][1]
-    assert "name = 'Oyun\\'s Builds'" in query and "'root1' in parents" in query
+    assert "name = 'Game\\'s Builds'" in query and "'root1' in parents" in query
     assert service.log[1][1]["parents"] == ["root1"]
 
 
@@ -247,3 +249,74 @@ def test_drive_client_upload_replaces_existing(tmp_path):
     service = FakeService()
     result = DriveClient(None, service=service).upload_file(Path(zip_path), "folder", log=lambda m: None)
     assert service.log[-1][0] == "create" and service.log[-1][1] == {"name": "a.zip", "parents": ["folder"]}
+
+
+# ---- Linux, prebuilt macOS zips, checksums ----
+
+
+def test_linux_and_prebuilt_mac_zip(setup, capsys):
+    import hashlib
+    import stat
+    import zipfile
+
+    tmp = setup["tmp"]
+    linux = tmp / "Builds" / "Linux"
+    linux.mkdir(parents=True)
+    (linux / "Game.x86_64").write_bytes(b"elf" * 10)
+    (linux / "Game.pck").write_bytes(b"pck" * 10)
+    mac_zip = tmp / "Builds" / "Game-mac.zip"
+    with zipfile.ZipFile(mac_zip, "w") as zf:
+        zf.writestr("Game.app/Contents/MacOS/Game", b"bin")
+
+    code = setup["run"]("--version", "4.0", "--name", "Game", "--linux", str(linux), "--mac", str(mac_zip))
+    assert code == 0, capsys.readouterr().out
+
+    out = tmp / "zips"
+    assert (out / "Game_v4.0_macOS.zip").read_bytes() == mac_zip.read_bytes()
+    with zipfile.ZipFile(out / "Game_v4.0_Linux.zip") as zf:
+        binary = zf.getinfo("Game_v4.0_Linux/Game.x86_64")
+        assert stat.S_IMODE(binary.external_attr >> 16) & 0o111
+        assert not stat.S_IMODE(zf.getinfo("Game_v4.0_Linux/Game.pck").external_attr >> 16) & 0o111
+
+    (release,) = setup["github"].releases
+    digest = hashlib.sha256((out / "Game_v4.0_Linux.zip").read_bytes()).hexdigest()
+    assert f"SHA-256 `{digest}`" in release["body"]
+    assert "<!-- bz:Linux -->" in release["body"]
+
+
+def test_sensitive_files_in_build_are_reported(setup, capsys):
+    (setup["win"] / ".env").write_text("SECRET=1")
+    assert setup["run"]("--version", "5.0", "--windows", str(setup["win"]), "--zip-only") == 0
+    out = capsys.readouterr().out
+    assert "look like secrets" in out and ".env" in out
+
+
+def test_tokens_never_printed(setup, monkeypatch, capsys):
+    token = "github_pat_" + "A1b2C3d4" * 8
+
+    def broken(*a, **k):
+        raise RuntimeError(f"request failed with Authorization: Bearer {token}")
+
+    monkeypatch.setattr(cli, "upload_to_github", broken)
+    assert setup["run"]("--version", "6.0", "--windows", str(setup["win"]), "--no-drive") == 1
+    out = capsys.readouterr().out
+    assert token not in out and "…[hidden]" in out
+
+
+def test_github_upload_refuses_foreign_upload_url(tmp_path):
+    from buildzipper.github_release import GitHubError, GitHubReleases
+
+    gh = GitHubReleases("me/game", "t", log=lambda m: None, session=FakeGitHub())
+    zip_path = tmp_path / "a.zip"
+    zip_path.write_bytes(b"zip")
+    release = {"id": 1, "assets": [], "upload_url": "https://evil.example.com/upload{?name}"}
+    with pytest.raises(GitHubError, match="Unexpected upload address"):
+        gh.upload_asset(release, zip_path)
+
+
+@pytest.mark.parametrize("repo", ["", "me", "me/game/extra", "../x/y", "your-name/your-game", "me/ga me"])
+def test_github_rejects_bad_repo_names(repo):
+    from buildzipper.github_release import GitHubError, GitHubReleases
+
+    with pytest.raises(GitHubError):
+        GitHubReleases(repo, "t", session=FakeGitHub())

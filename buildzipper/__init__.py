@@ -1,3 +1,3 @@
-"""Build Zipper: zips Unity builds and uploads them to Google Drive and GitHub Releases."""
+"""buildZipper: zips Unity and Godot builds and uploads them to Google Drive and GitHub Releases."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

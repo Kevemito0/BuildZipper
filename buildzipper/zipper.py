@@ -1,9 +1,9 @@
-"""Creates zip archives from Unity build output.
+"""Creates zip archives from game build output (Unity or Godot).
 
-macOS builds need care: the game binary inside MyGame.app/Contents/MacOS must keep its
-executable bit, otherwise the app won't start after unzipping. Windows file systems have no
-such bit, so for macOS archives the Unix permissions are written into the zip explicitly
-(this also fixes macOS builds made on a Windows PC). Symlinks inside .app bundles are kept.
+macOS and Linux builds need care: the game binary must keep its executable bit, otherwise
+the game won't start after unzipping. Windows file systems have no such bit, so for macOS and
+Linux archives the Unix permissions are written into the zip explicitly (this also fixes
+builds made on a Windows PC). Symlinks inside .app bundles are kept.
 """
 
 from __future__ import annotations
@@ -17,17 +17,21 @@ import zipfile
 from pathlib import Path
 from typing import Callable, Iterator
 
-from .naming import format_size
+from .naming import LINUX, MAC, format_size
+from .security import find_sensitive_files
 
-# Folders Unity puts next to the build that must not be shipped.
+# Folders/files engines put next to the build that must not be shipped.
 EXCLUDE_PATTERNS = (
     "*_BurstDebugInformation_DoNotShip",
     "*_BackUpThisFolder_ButDontShipItWithYourGame",
     ".DS_Store",
     "Thumbs.db",
     "desktop.ini",
+    ".gdignore",
 )
 CRASH_HANDLERS = {"unitycrashhandler64.exe", "unitycrashhandler32.exe"}
+# Executable extensions used by Godot and Unity Linux exports.
+LINUX_BINARY_EXTENSIONS = (".x86_64", ".x86_32", ".x86", ".arm64", ".arm32", ".rv64", ".sh")
 _COPY_CHUNK = 1024 * 1024
 _MIN_DATE = (1980, 1, 1, 0, 0, 0)
 
@@ -46,33 +50,109 @@ def find_windows_build(path: str | Path) -> Path:
     if path.is_file() and path.suffix.lower() == ".exe":
         path = path.parent
     if not path.is_dir():
-        raise ZipError(f"Windows build klasörü bulunamadı: {path}")
+        raise ZipError(f"Windows build folder not found: {path}")
     exes = [p for p in path.glob("*.exe") if p.name.lower() not in CRASH_HANDLERS]
     if not exes:
-        raise ZipError(
-            f"'{path}' içinde oyunun .exe dosyası yok. Windows build klasörünü verdiğinizden emin olun."
-        )
+        raise ZipError(f"No game .exe found in '{path}'. Make sure you passed the Windows build folder.")
     return path
 
 
 def windows_exe_name(folder: Path) -> str:
     exes = sorted(p for p in folder.glob("*.exe") if p.name.lower() not in CRASH_HANDLERS)
+    # Godot can export an extra "<name>.console.exe" next to the game.
+    exes.sort(key=lambda p: p.name.lower().endswith(".console.exe"))
     return exes[0].stem if exes else folder.name
 
 
-def find_mac_app(path: str | Path) -> Path:
-    """Returns the .app bundle for a .app path or a folder that contains exactly one .app."""
+def find_mac_build(path: str | Path) -> Path:
+    """Returns the macOS build: a .app bundle, or a .zip that already contains one (Godot's export).
+
+    Accepts the .app / .zip itself, or a folder that contains exactly one of them.
+    """
     path = Path(path)
     if path.suffix.lower() == ".app" and path.is_dir():
         return path
+    if path.suffix.lower() == ".zip" and path.is_file():
+        return _check_mac_zip(path)
     if path.is_dir():
         apps = sorted(p for p in path.iterdir() if p.suffix.lower() == ".app" and p.is_dir())
         if len(apps) == 1:
             return apps[0]
         if len(apps) > 1:
             names = ", ".join(p.name for p in apps)
-            raise ZipError(f"'{path}' içinde birden fazla .app var ({names}). .app yolunu doğrudan verin.")
-    raise ZipError(f"macOS build (.app) bulunamadı: {path}")
+            raise ZipError(f"'{path}' contains more than one .app ({names}). Pass the .app path directly.")
+        zips = sorted(p for p in path.iterdir() if p.suffix.lower() == ".zip" and p.is_file())
+        if len(zips) == 1:
+            return _check_mac_zip(zips[0])
+    raise ZipError(f"macOS build (.app or .zip) not found: {path}")
+
+
+def _check_mac_zip(path: Path) -> Path:
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+    except zipfile.BadZipFile:
+        raise ZipError(f"'{path}' is not a valid zip file.") from None
+    if not any(".app/" in name for name in names):
+        raise ZipError(f"'{path}' does not contain a macOS .app bundle.")
+    return path
+
+
+def find_linux_build(path: str | Path) -> Path:
+    """Returns the Linux build folder for a folder or game binary path."""
+    path = Path(path)
+    if path.is_file():
+        path = path.parent
+    if not path.is_dir():
+        raise ZipError(f"Linux build folder not found: {path}")
+    if not linux_binaries(path):
+        raise ZipError(
+            f"No Linux game binary found in '{path}' (expected a file like MyGame.x86_64). "
+            "Make sure you passed the Linux build folder."
+        )
+    return path
+
+
+def linux_binaries(folder: Path) -> list[Path]:
+    found = []
+    for p in sorted(folder.iterdir()):
+        if not p.is_file():
+            continue
+        if p.name.lower().endswith(LINUX_BINARY_EXTENSIONS[:-1]):
+            found.append(p)
+        elif os.name != "nt" and "." not in p.name and os.access(p, os.X_OK):
+            found.append(p)
+    return found
+
+
+def linux_binary_name(folder: Path) -> str:
+    binaries = linux_binaries(folder)
+    return binaries[0].name.split(".")[0] if binaries else folder.name
+
+
+def copy_zip(source: Path, dest: Path) -> Path:
+    """Copies an already-zipped build (e.g. Godot's macOS export) to `dest`."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if source.resolve() == dest.resolve():
+        return dest
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        shutil.copyfile(source, tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return dest
+
+
+def warn_sensitive_files(source: Path, log: Callable[[str], None]) -> list[Path]:
+    """Logs a warning for files in the build that look like keys or credentials."""
+    found = find_sensitive_files(source)
+    if found:
+        log("WARNING: the build contains files that look like secrets. Check they are meant to ship:")
+        for path in found:
+            log(f"  ! {path}")
+    return found
 
 
 def make_zip(
@@ -81,11 +161,13 @@ def make_zip(
     *,
     root_name: str,
     unix_permissions: bool = False,
+    platform: str = MAC,
     log: Callable[[str], None] = print,
 ) -> Path:
     """Zips the contents of `source` into `dest`, under a top-level folder named `root_name`.
 
-    unix_permissions=True writes Unix file modes (needed for macOS builds) and keeps symlinks.
+    unix_permissions=True writes Unix file modes (needed for macOS and Linux builds) and keeps
+    symlinks. `platform` decides which files are marked executable.
     """
     source = Path(source)
     dest = Path(dest)
@@ -106,7 +188,7 @@ def make_zip(
                 elif kind == "link":
                     _add_symlink(zf, full, arcname)
                 else:
-                    progress.add(_add_file(zf, full, arcname, unix_permissions))
+                    progress.add(_add_file(zf, full, arcname, unix_permissions, platform))
         os.replace(tmp, dest)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -143,19 +225,24 @@ def _iter_tree(root: Path, keep_symlinks: bool) -> Iterator[tuple[str, str]]:
             yield full, "file"
 
 
-def _needs_exec(arcname: str) -> bool:
-    if "/Contents/MacOS/" in arcname:
-        return True
+def _needs_exec(arcname: str, platform: str = MAC) -> bool:
     name = arcname.rsplit("/", 1)[-1]
-    if name.endswith((".dylib", ".so")):
+    if name.endswith((".dylib", ".so")) or ".so." in name:
+        return True
+    if platform == LINUX:
+        if name.lower().endswith(LINUX_BINARY_EXTENSIONS):
+            return True
+        # Extension-less files next to the game, e.g. a launcher or crash handler.
+        return arcname.count("/") == 1 and "." not in name
+    if "/Contents/MacOS/" in arcname:
         return True
     # Extension-less binaries inside frameworks, e.g. Foo.framework/Versions/A/Foo
     return "/Contents/Frameworks/" in arcname and "." not in name
 
 
-def _unix_mode(full: str, arcname: str) -> int:
+def _unix_mode(full: str, arcname: str, platform: str = MAC) -> int:
     mode = stat.S_IMODE(os.stat(full).st_mode) if os.name != "nt" else 0o644
-    if _needs_exec(arcname):
+    if _needs_exec(arcname, platform):
         mode |= 0o755
     return mode
 
@@ -165,12 +252,12 @@ def _timestamp(mtime: float) -> tuple:
     return t if t >= _MIN_DATE else _MIN_DATE
 
 
-def _add_file(zf: zipfile.ZipFile, full: str, arcname: str, unix_permissions: bool) -> int:
+def _add_file(zf: zipfile.ZipFile, full: str, arcname: str, unix_permissions: bool, platform: str = MAC) -> int:
     info = zipfile.ZipInfo.from_file(full, arcname, strict_timestamps=False)
     info.compress_type = zipfile.ZIP_DEFLATED
     if unix_permissions:
         info.create_system = 3  # Unix: tells unzip tools to honour the mode bits
-        info.external_attr = (stat.S_IFREG | _unix_mode(full, arcname)) << 16
+        info.external_attr = (stat.S_IFREG | _unix_mode(full, arcname, platform)) << 16
     with open(full, "rb") as src, zf.open(info, "w") as dst:
         shutil.copyfileobj(src, dst, _COPY_CHUNK)
     return info.file_size

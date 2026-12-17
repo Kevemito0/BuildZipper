@@ -13,7 +13,7 @@ using Debug = UnityEngine.Debug;
 namespace BuildZipper.Editor
 {
     /// <summary>
-    /// Builds the Windows / macOS players and hands them to the buildZipper Python tool,
+    /// Builds the Windows / macOS / Linux players and hands them to the buildZipper Python tool,
     /// which zips them and uploads to Google Drive and GitHub Releases.
     /// The tool runs in its own terminal window so progress stays visible and the upload
     /// keeps going even if Unity recompiles scripts.
@@ -48,6 +48,29 @@ namespace BuildZipper.Editor
 
         public static string MacAppPath(string version) =>
             Path.Combine(VersionFolder(version), "macOS", ExecutableName + ".app");
+
+        public static string LinuxPlayerPath(string version) =>
+            Path.Combine(VersionFolder(version), "Linux", ExecutableName + ".x86_64");
+
+        static string PlatformName(BuildTarget target)
+        {
+            switch (target)
+            {
+                case BuildTarget.StandaloneOSX: return "macOS";
+                case BuildTarget.StandaloneLinux64: return "Linux";
+                default: return "Windows";
+            }
+        }
+
+        static string PlayerPath(BuildTarget target, string version)
+        {
+            switch (target)
+            {
+                case BuildTarget.StandaloneOSX: return MacAppPath(version);
+                case BuildTarget.StandaloneLinux64: return LinuxPlayerPath(version);
+                default: return WindowsExePath(version);
+            }
+        }
 
         static string ExecutableName
         {
@@ -111,7 +134,7 @@ namespace BuildZipper.Editor
                 (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_' || c == '+');
             if (!valid)
             {
-                Fail($"Geçersiz versiyon: '{PlayerSettings.bundleVersion}'.\nBuild Zipper penceresindeki Versiyon alanına 1.0.0 gibi bir değer yazın.");
+                Fail($"Invalid version: '{PlayerSettings.bundleVersion}'.\nEnter a version such as 1.0.0 in the Build Zipper window.");
                 return false;
             }
             return true;
@@ -135,9 +158,9 @@ namespace BuildZipper.Editor
         public static void BuildAll(bool upload, string releaseNotes)
         {
             var settings = BuildZipperSettings.Instance;
-            if (!settings.buildWindows && !settings.buildMac)
+            if (!settings.buildWindows && !settings.buildMac && !settings.buildLinux)
             {
-                Fail("En az bir platform seçin (Windows / macOS).");
+                Fail("Choose at least one platform (Windows / macOS / Linux).");
                 return;
             }
             if (!TryGetVersion(out string version))
@@ -151,7 +174,7 @@ namespace BuildZipper.Editor
             string[] scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
             if (scenes.Length == 0)
             {
-                Fail("Build Settings'te işaretli sahne yok.\nFile → Build Settings → 'Add Open Scenes' ile sahnelerinizi ekleyin.");
+                Fail("No scenes are enabled in Build Settings.\nAdd your scenes with File → Build Settings → 'Add Open Scenes'.");
                 return;
             }
 
@@ -160,26 +183,32 @@ namespace BuildZipper.Editor
                 targets.Add(BuildTarget.StandaloneWindows64);
             if (settings.buildMac)
                 targets.Add(BuildTarget.StandaloneOSX);
+            if (settings.buildLinux)
+                targets.Add(BuildTarget.StandaloneLinux64);
             // Build the active platform first so Unity has to switch platforms as little as possible.
             BuildTarget active = EditorUserBuildSettings.activeBuildTarget;
             targets.Sort((a, b) => (b == active).CompareTo(a == active));
 
-            string windowsFolder = null, macApp = null;
+            string windowsFolder = null, macApp = null, linuxFolder = null;
             var failed = new List<string>();
+            var built = new List<string>();
             IsBuilding = true;
             try
             {
                 // A failed platform doesn't stop the others; the user decides below what to upload.
                 foreach (BuildTarget target in targets)
                 {
-                    string location = target == BuildTarget.StandaloneOSX ? MacAppPath(version) : WindowsExePath(version);
+                    string location = PlayerPath(target, version);
                     if (!BuildPlayer(target, location, scenes, settings.developmentBuild))
                     {
-                        failed.Add(target == BuildTarget.StandaloneOSX ? "macOS" : "Windows");
+                        failed.Add(PlatformName(target));
                         continue;
                     }
+                    built.Add(PlatformName(target));
                     if (target == BuildTarget.StandaloneOSX)
                         macApp = location;
+                    else if (target == BuildTarget.StandaloneLinux64)
+                        linuxFolder = Path.GetDirectoryName(location);
                     else
                         windowsFolder = Path.GetDirectoryName(location);
                 }
@@ -189,27 +218,27 @@ namespace BuildZipper.Editor
                 IsBuilding = false;
             }
 
-            if (windowsFolder == null && macApp == null)
+            if (built.Count == 0)
                 return;
             if (upload && failed.Count > 0)
             {
-                string built = windowsFolder != null ? "Windows" : "macOS";
+                string builtList = string.Join(", ", built);
                 bool uploadRest = !Application.isBatchMode && EditorUtility.DisplayDialog(DialogTitle,
-                    $"{string.Join(", ", failed)} build'i başarısız oldu, {built} build'i hazır.\n\n" +
-                    $"{built} build'ini şimdi yükleyeyim mi? Hatayı düzeltince 'Mevcut Build'i Yükle' ile " +
-                    "diğerini aynı release'e ekleyebilirsin.",
-                    $"{built}'u Yükle", "Yükleme");
+                    $"The {string.Join(", ", failed)} build failed; {builtList} is ready.\n\n" +
+                    $"Upload {builtList} now? After fixing the error you can add the rest to the same " +
+                    "release with 'Upload Existing Build'.",
+                    $"Upload {builtList}", "Don't Upload");
                 if (!uploadRest)
                     return;
             }
 
             if (upload)
             {
-                StartUpload(toolFolder, python, version, windowsFolder, macApp, releaseNotes);
+                StartUpload(toolFolder, python, version, windowsFolder, macApp, linuxFolder, releaseNotes);
             }
             else
             {
-                Debug.Log(LogPrefix + "Build'ler hazır: " + VersionFolder(version));
+                Debug.Log(LogPrefix + "Builds are ready: " + VersionFolder(version));
                 EditorUtility.RevealInFinder(VersionFolder(version));
             }
         }
@@ -223,7 +252,7 @@ namespace BuildZipper.Editor
             if (!TryGetUploader(out string toolFolder, out string python))
                 return;
 
-            string windowsFolder = null, macApp = null;
+            string windowsFolder = null, macApp = null, linuxFolder = null;
             var missing = new List<string>();
             if (settings.buildWindows)
             {
@@ -241,33 +270,42 @@ namespace BuildZipper.Editor
                 else
                     missing.Add(app);
             }
-
-            if (windowsFolder == null && macApp == null)
+            if (settings.buildLinux)
             {
-                Fail("Yüklenecek build bulunamadı:\n" + string.Join("\n", missing) +
-                     "\n\nÖnce 'Sadece Build Al' ya da 'Build Al + Yükle' kullanın.");
+                string player = LinuxPlayerPath(version);
+                if (File.Exists(player))
+                    linuxFolder = Path.GetDirectoryName(player);
+                else
+                    missing.Add(player);
+            }
+
+            if (windowsFolder == null && macApp == null && linuxFolder == null)
+            {
+                Fail("No builds to upload were found:\n" + string.Join("\n", missing) +
+                     "\n\nUse 'Build Only' or 'Build + Upload' first.");
                 return;
             }
             if (missing.Count > 0)
-                Debug.LogWarning(LogPrefix + "Şu build'ler bulunamadı, atlanıyor:\n" + string.Join("\n", missing));
+                Debug.LogWarning(LogPrefix + "These builds were not found and are skipped:\n" + string.Join("\n", missing));
 
-            StartUpload(toolFolder, python, version, windowsFolder, macApp, releaseNotes);
+            StartUpload(toolFolder, python, version, windowsFolder, macApp, linuxFolder, releaseNotes);
         }
 
         /// <summary>Called after a normal File > Build Settings build when auto upload is on.</summary>
-        internal static void UploadManualBuild(string windowsFolder, string macApp)
+        internal static void UploadManualBuild(string windowsFolder, string macApp, string linuxFolder)
         {
             if (!TryGetVersion(out string version))
                 return;
             if (!TryGetUploader(out string toolFolder, out string python))
                 return;
-            StartUpload(toolFolder, python, version, windowsFolder, macApp, null);
+            StartUpload(toolFolder, python, version, windowsFolder, macApp, linuxFolder, null);
         }
 
-        /// <summary>Runs a tool command such as "auth" or "check" in a terminal window.</summary>
+        /// <summary>Runs a tool command such as "init", "auth" or "check" in a terminal window.</summary>
         public static void RunToolCommand(string command)
         {
-            if (!TryGetUploader(out string toolFolder, out string python))
+            // The setup wizard is what creates the config file, so it may run without one.
+            if (!TryGetUploader(out string toolFolder, out string python, requireConfig: command != "init"))
                 return;
             RunInTerminal(command, toolFolder, python, new List<string> { command, "--config=" + ConfigPath(toolFolder) });
         }
@@ -279,7 +317,7 @@ namespace BuildZipper.Editor
                 folder = Path.GetDirectoryName(VersionFolder("x"));
             if (!Directory.Exists(folder))
             {
-                Fail("Henüz build alınmamış: " + folder);
+                Fail("Nothing has been built yet: " + folder);
                 return;
             }
             EditorUtility.RevealInFinder(folder);
@@ -289,12 +327,11 @@ namespace BuildZipper.Editor
 
         static bool BuildPlayer(BuildTarget target, string location, string[] scenes, bool development)
         {
-            bool mac = target == BuildTarget.StandaloneOSX;
-            string platform = mac ? "macOS" : "Windows";
+            string platform = PlatformName(target);
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target))
             {
-                string module = mac ? "Mac Build Support (Mono)" : "Windows Build Support (Mono)";
-                Fail($"{platform} build modülü yüklü değil.\nUnity Hub → Installs → bu Unity sürümü → ⚙ → Add modules → '{module}' ekleyip Unity'yi yeniden açın.");
+                string module = platform == "macOS" ? "Mac Build Support (Mono)" : $"{platform} Build Support (Mono)";
+                Fail($"The {platform} build module is not installed.\nUnity Hub → Installs → this Unity version → ⚙ → Add modules → add '{module}', then reopen Unity.");
                 return false;
             }
 
@@ -307,11 +344,11 @@ namespace BuildZipper.Editor
             }
             catch (Exception e)
             {
-                Fail($"Eski build klasörü silinemedi (oyun açık olabilir):\n{folder}\n{e.Message}");
+                Fail($"Could not delete the old build folder (is the game still running?):\n{folder}\n{e.Message}");
                 return false;
             }
 
-            Debug.Log(LogPrefix + $"{platform} build başlıyor → {location}");
+            Debug.Log(LogPrefix + $"{platform} build starting → {location}");
             var options = new BuildPlayerOptions
             {
                 scenes = scenes,
@@ -323,38 +360,38 @@ namespace BuildZipper.Editor
             BuildSummary summary = BuildPipeline.BuildPlayer(options).summary;
             if (summary.result != BuildResult.Succeeded)
             {
-                Fail($"{platform} build başarısız ({summary.result}, {summary.totalErrors} hata). Ayrıntılar için Console'a bakın.");
+                Fail($"The {platform} build failed ({summary.result}, {summary.totalErrors} errors). See the Console for details.");
                 return false;
             }
-            Debug.Log(LogPrefix + $"{platform} build tamam: {summary.totalSize / (1024f * 1024f):0.0} MB, süre {summary.totalTime.ToString(@"mm\:ss")}");
+            Debug.Log(LogPrefix + $"{platform} build done: {summary.totalSize / (1024f * 1024f):0.0} MB in {summary.totalTime.ToString(@"mm\:ss")}");
             return true;
         }
 
-        static bool TryGetUploader(out string toolFolder, out string python)
+        static bool TryGetUploader(out string toolFolder, out string python, bool requireConfig = true)
         {
             python = null;
             toolFolder = FindToolFolder();
             if (toolFolder == null)
             {
-                Fail("buildZipper klasörü bulunamadı.\nTools → Build Zipper → Pencereyi Aç → 'buildZipper klasörü' alanından, repoyu indirdiğiniz klasörü seçin.");
+                Fail("buildZipper folder not found.\nTools → Build Zipper → Open Window → 'buildZipper folder': choose the folder you downloaded buildZipper to.");
                 return false;
             }
             python = FindPython(toolFolder);
             if (python == null)
             {
                 string setup = Application.platform == RuntimePlatform.WindowsEditor ? "setup.bat" : "setup.sh";
-                Fail($"Python ortamı kurulmamış.\n{toolFolder} içindeki {setup} dosyasını bir kez çalıştırın.");
+                Fail($"The Python environment is not installed yet.\nRun {setup} once in {toolFolder}.");
                 return false;
             }
-            if (!File.Exists(ConfigPath(toolFolder)))
+            if (requireConfig && !File.Exists(ConfigPath(toolFolder)))
             {
-                Fail($"Ayar dosyası bulunamadı:\n{ConfigPath(toolFolder)}\n\nconfig.example.json dosyasını config.json adıyla kopyalayıp düzenleyin.");
+                Fail($"Config file not found:\n{ConfigPath(toolFolder)}\n\nClick 'Setup Wizard' in the Build Zipper window to create it.");
                 return false;
             }
             return true;
         }
 
-        static void StartUpload(string toolFolder, string python, string version, string windowsFolder, string macApp, string releaseNotes)
+        static void StartUpload(string toolFolder, string python, string version, string windowsFolder, string macApp, string linuxFolder, string releaseNotes)
         {
             var settings = BuildZipperSettings.Instance;
             var args = new List<string>
@@ -364,12 +401,14 @@ namespace BuildZipper.Editor
                 "--version=" + version,
                 "--name=" + PlayerSettings.productName,
                 "--out-dir=" + VersionFolder(version),
-                "--unity-version=" + Application.unityVersion,
+                "--engine=Unity " + Application.unityVersion,
             };
             if (windowsFolder != null)
                 args.Add("--windows=" + windowsFolder);
             if (macApp != null)
                 args.Add("--mac=" + macApp);
+            if (linuxFolder != null)
+                args.Add("--linux=" + linuxFolder);
             if (!settings.uploadToDrive)
                 args.Add("--no-drive");
             if (!settings.uploadToGitHub)
@@ -406,9 +445,10 @@ namespace BuildZipper.Editor
                 File.WriteAllText(script, sb.ToString(), new UTF8Encoding(false));
                 Process.Start(new ProcessStartInfo(script) { UseShellExecute = true, WorkingDirectory = toolFolder });
             }
-            else if (Application.platform == RuntimePlatform.OSXEditor)
+            else
             {
-                string script = Path.Combine(TempFolder, name + ".command");
+                bool mac = Application.platform == RuntimePlatform.OSXEditor;
+                string script = Path.Combine(TempFolder, name + (mac ? ".command" : ".sh"));
                 var sb = new StringBuilder();
                 sb.Append("#!/bin/bash\n");
                 sb.Append("export PYTHONIOENCODING=utf-8\n");
@@ -416,20 +456,48 @@ namespace BuildZipper.Editor
                 sb.Append("cd " + QuoteShell(toolFolder) + "\n");
                 sb.Append(string.Join(" ", command.Select(QuoteShell)) + "\n");
                 sb.Append("echo\n");
-                sb.Append("read -n 1 -s -r -p \"Kapatmak için bir tuşa basın...\"\n");
+                sb.Append("read -n 1 -s -r -p \"Press any key to close...\"\n");
                 sb.Append("echo\n");
                 File.WriteAllText(script, sb.ToString(), new UTF8Encoding(false));
-                RunAndWait("/bin/chmod", "+x \"" + script + "\"");
-                Process.Start(new ProcessStartInfo("/usr/bin/open", "\"" + script + "\"") { UseShellExecute = false });
-            }
-            else
-            {
-                Fail("Bu işletim sisteminde terminal otomatik açılamıyor. Şu komutu kendiniz çalıştırın:\n" +
-                     "cd " + QuoteShell(toolFolder) + " && " + string.Join(" ", command.Select(QuoteShell)));
-                return;
+                RunAndWait("/bin/chmod", "+x " + QuoteArg(script));
+                if (mac)
+                {
+                    Process.Start(new ProcessStartInfo("/usr/bin/open", QuoteArg(script)) { UseShellExecute = false });
+                }
+                else if (!StartLinuxTerminal(script))
+                {
+                    Fail("No terminal emulator found. Run this command yourself:\n" +
+                         "cd " + QuoteShell(toolFolder) + " && " + string.Join(" ", command.Select(QuoteShell)));
+                    return;
+                }
             }
 
-            Debug.Log(LogPrefix + "Terminal penceresi açıldı; ilerlemeyi oradan takip edin.\nKomut: " + string.Join(" ", command));
+            Debug.Log(LogPrefix + "A terminal window opened; follow the progress there.\nCommand: " + string.Join(" ", command));
+        }
+
+        static bool StartLinuxTerminal(string script)
+        {
+            // Terminal emulator and the arguments that make it run a script.
+            string[][] terminals =
+            {
+                new[] { "x-terminal-emulator", "-e bash " },
+                new[] { "gnome-terminal", "-- bash " },
+                new[] { "konsole", "-e bash " },
+                new[] { "xfce4-terminal", "-x bash " },
+                new[] { "kitty", "bash " },
+                new[] { "alacritty", "-e bash " },
+                new[] { "xterm", "-e bash " },
+            };
+            string[] path = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':');
+            foreach (string[] terminal in terminals)
+            {
+                string exe = path.Select(dir => Path.Combine(dir, terminal[0])).FirstOrDefault(File.Exists);
+                if (exe == null)
+                    continue;
+                Process.Start(new ProcessStartInfo(exe, terminal[1] + QuoteArg(script)) { UseShellExecute = false });
+                return true;
+            }
+            return false;
         }
 
         static void RunAndWait(string file, string arguments)
@@ -450,11 +518,14 @@ namespace BuildZipper.Editor
 
         static string QuoteShell(string arg) => "'" + (arg ?? "").Replace("'", "'\\''") + "'";
 
+        /// <summary>Quotes a ProcessStartInfo argument (understood by both Mono and .NET).</summary>
+        static string QuoteArg(string arg) => "\"" + (arg ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
         static void Fail(string message)
         {
             Debug.LogError(LogPrefix + message);
             if (!Application.isBatchMode)
-                EditorUtility.DisplayDialog(DialogTitle, message, "Tamam");
+                EditorUtility.DisplayDialog(DialogTitle, message, "OK");
         }
     }
 }

@@ -10,20 +10,20 @@ namespace BuildZipper.Editor
         string m_Notes = "";
         Vector2 m_Scroll;
 
-        [MenuItem("Tools/Build Zipper/Pencereyi Aç", priority = 0)]
+        [MenuItem("Tools/Build Zipper/Open Window", priority = 0)]
         public static void Open()
         {
             var window = GetWindow<BuildZipperWindow>("Build Zipper");
-            window.minSize = new Vector2(380, 560);
+            window.minSize = new Vector2(380, 600);
         }
 
-        [MenuItem("Tools/Build Zipper/Build Al + Yükle", priority = 20)]
+        [MenuItem("Tools/Build Zipper/Build + Upload", priority = 20)]
         static void BuildAndUploadMenu() => BuildZipperRunner.BuildAll(true, null);
 
-        [MenuItem("Tools/Build Zipper/Sadece Build Al", priority = 21)]
+        [MenuItem("Tools/Build Zipper/Build Only", priority = 21)]
         static void BuildOnlyMenu() => BuildZipperRunner.BuildAll(false, null);
 
-        [MenuItem("Tools/Build Zipper/Mevcut Build'i Yükle", priority = 22)]
+        [MenuItem("Tools/Build Zipper/Upload Existing Build", priority = 22)]
         static void UploadExistingMenu() => BuildZipperRunner.UploadExisting(null);
 
         void OnGUI()
@@ -35,27 +35,28 @@ namespace BuildZipper.Editor
 
             EditorGUILayout.Space();
             EditorGUI.BeginChangeCheck();
-            EditorGUILayout.LabelField("Platformlar", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Platforms", EditorStyles.boldLabel);
             settings.buildWindows = EditorGUILayout.ToggleLeft("Windows (64-bit)", settings.buildWindows);
             settings.buildMac = EditorGUILayout.ToggleLeft("macOS", settings.buildMac);
+            settings.buildLinux = EditorGUILayout.ToggleLeft("Linux (64-bit)", settings.buildLinux);
             settings.developmentBuild = EditorGUILayout.ToggleLeft("Development Build", settings.developmentBuild);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Yükleme", EditorStyles.boldLabel);
-            settings.uploadToDrive = EditorGUILayout.ToggleLeft("Google Drive'a yükle", settings.uploadToDrive);
-            settings.uploadToGitHub = EditorGUILayout.ToggleLeft("GitHub Releases'a yükle", settings.uploadToGitHub);
+            EditorGUILayout.LabelField("Upload to", EditorStyles.boldLabel);
+            settings.uploadToDrive = EditorGUILayout.ToggleLeft("Google Drive", settings.uploadToDrive);
+            settings.uploadToGitHub = EditorGUILayout.ToggleLeft("GitHub Releases", settings.uploadToGitHub);
             settings.autoUploadManualBuilds = EditorGUILayout.ToggleLeft(
-                new GUIContent("File > Build Settings'ten alınan build'leri de yükle",
-                    "Açıksa normal yoldan aldığın her Windows/macOS build'i de mevcut versiyonla yüklenir."),
+                new GUIContent("Also upload builds made with File > Build Settings",
+                    "When on, every Windows/macOS/Linux build you make the normal way is uploaded too, under the current version."),
                 settings.autoUploadManualBuilds);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Klasörler", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Folders", EditorStyles.boldLabel);
             settings.outputFolder = EditorGUILayout.TextField(
-                new GUIContent("Build klasörü", "Proje klasörüne göre. Build'ler <klasör>/<versiyon>/Windows ve /macOS altına alınır."),
+                new GUIContent("Build folder", "Relative to the project folder. Builds go to <folder>/<version>/Windows, /macOS and /Linux."),
                 settings.outputFolder);
             settings.configFile = EditorGUILayout.TextField(
-                new GUIContent("Ayar dosyası", "buildZipper klasöründeki ayar dosyası. Birden fazla oyun için farklı dosyalar kullanabilirsin."),
+                new GUIContent("Config file", "Config file in the buildZipper folder. You can use a different one per game."),
                 settings.configFile);
             if (EditorGUI.EndChangeCheck())
                 settings.Save();
@@ -63,7 +64,7 @@ namespace BuildZipper.Editor
             DrawToolFolder();
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Release notu (isteğe bağlı)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Release notes (optional)", EditorStyles.boldLabel);
             m_Notes = EditorGUILayout.TextArea(m_Notes, GUILayout.MinHeight(48));
 
             EditorGUILayout.Space();
@@ -74,11 +75,11 @@ namespace BuildZipper.Editor
 
         static void DrawVersion()
         {
-            EditorGUILayout.LabelField("Sürüm", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("Ürün adı", PlayerSettings.productName);
+            EditorGUILayout.LabelField("Version", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Product name", PlayerSettings.productName);
 
             EditorGUI.BeginChangeCheck();
-            string version = EditorGUILayout.TextField("Versiyon", PlayerSettings.bundleVersion);
+            string version = EditorGUILayout.TextField("Version", PlayerSettings.bundleVersion);
             if (EditorGUI.EndChangeCheck())
                 PlayerSettings.bundleVersion = version.Trim();
 
@@ -106,14 +107,14 @@ namespace BuildZipper.Editor
             {
                 EditorGUI.BeginChangeCheck();
                 string path = EditorGUILayout.TextField(
-                    new GUIContent("buildZipper klasörü", "buildZipper reposunu indirdiğin klasör (içinde setup.bat / setup.sh var)."),
+                    new GUIContent("buildZipper folder", "The folder you downloaded buildZipper to (it contains setup.bat / setup.sh). Saved per computer."),
                     BuildZipperSettings.ToolPath);
                 if (EditorGUI.EndChangeCheck())
                     BuildZipperSettings.ToolPath = path.Trim();
 
-                if (GUILayout.Button("Seç...", GUILayout.Width(60)))
+                if (GUILayout.Button("Browse...", GUILayout.Width(70)))
                 {
-                    string picked = EditorUtility.OpenFolderPanel("buildZipper klasörünü seçin", BuildZipperSettings.ToolPath, "");
+                    string picked = EditorUtility.OpenFolderPanel("Choose the buildZipper folder", BuildZipperSettings.ToolPath, "");
                     if (!string.IsNullOrEmpty(picked))
                     {
                         BuildZipperSettings.ToolPath = picked;
@@ -124,13 +125,13 @@ namespace BuildZipper.Editor
 
             string tool = BuildZipperRunner.FindToolFolder();
             if (tool == null)
-                EditorGUILayout.HelpBox("buildZipper klasörü bulunamadı. Repoyu indirdiğin klasörü seç (içinde setup.bat / setup.sh olan).", MessageType.Warning);
+                EditorGUILayout.HelpBox("buildZipper folder not found. Choose the folder you downloaded buildZipper to (it contains setup.bat / setup.sh).", MessageType.Warning);
             else if (BuildZipperRunner.FindPython(tool) == null)
-                EditorGUILayout.HelpBox("Python ortamı kurulmamış. " + tool + " içindeki setup dosyasını bir kez çalıştır.", MessageType.Warning);
+                EditorGUILayout.HelpBox("Python environment not installed yet. Run the setup file in " + tool + " once.", MessageType.Warning);
             else if (!File.Exists(BuildZipperRunner.ConfigPath(tool)))
-                EditorGUILayout.HelpBox("Ayar dosyası yok: " + BuildZipperRunner.ConfigPath(tool), MessageType.Warning);
+                EditorGUILayout.HelpBox("No config file yet. Click 'Setup Wizard' below to create it.", MessageType.Warning);
             else
-                EditorGUILayout.HelpBox("Hazır: " + tool, MessageType.Info);
+                EditorGUILayout.HelpBox("Ready: " + tool, MessageType.Info);
         }
 
         void DrawActions()
@@ -138,25 +139,30 @@ namespace BuildZipper.Editor
             bool busy = EditorApplication.isCompiling || BuildPipeline.isBuildingPlayer;
             using (new EditorGUI.DisabledScope(busy))
             {
-                if (GUILayout.Button("Build Al + Yükle", GUILayout.Height(36)))
+                if (GUILayout.Button("Build + Upload", GUILayout.Height(36)))
                     Defer(() => BuildZipperRunner.BuildAll(true, m_Notes));
 
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button("Sadece Build Al"))
+                    if (GUILayout.Button("Build Only"))
                         Defer(() => BuildZipperRunner.BuildAll(false, null));
-                    if (GUILayout.Button("Mevcut Build'i Yükle"))
+                    if (GUILayout.Button("Upload Existing Build"))
                         Defer(() => BuildZipperRunner.UploadExisting(m_Notes));
                 }
 
                 EditorGUILayout.Space();
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button("Google'a Giriş Yap"))
+                    if (GUILayout.Button("Setup Wizard"))
+                        Defer(() => BuildZipperRunner.RunToolCommand("init"));
+                    if (GUILayout.Button("Google Sign-in"))
                         Defer(() => BuildZipperRunner.RunToolCommand("auth"));
-                    if (GUILayout.Button("Ayarları Kontrol Et"))
+                }
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Check Setup"))
                         Defer(() => BuildZipperRunner.RunToolCommand("check"));
-                    if (GUILayout.Button("Build Klasörünü Aç"))
+                    if (GUILayout.Button("Open Build Folder"))
                         Defer(BuildZipperRunner.OpenBuildFolder);
                 }
             }

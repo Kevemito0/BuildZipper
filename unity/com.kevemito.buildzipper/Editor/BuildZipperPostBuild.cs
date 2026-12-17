@@ -19,7 +19,7 @@ namespace BuildZipper.Editor
                 return;
 
             string output = report.summary.outputPath;
-            string windowsFolder = null, macApp = null;
+            string windowsFolder = null, macApp = null, linuxFolder = null;
             switch (report.summary.platform)
             {
                 case BuildTarget.StandaloneWindows:
@@ -29,12 +29,15 @@ namespace BuildZipper.Editor
                 case BuildTarget.StandaloneOSX:
                     macApp = output;
                     break;
+                case BuildTarget.StandaloneLinux64:
+                    linuxFolder = Path.GetDirectoryName(output);
+                    break;
                 default:
                     return;
             }
 
             // Wait until Unity has completely finished the build before zipping it.
-            EditorApplication.delayCall += () => BuildZipperRunner.UploadManualBuild(windowsFolder, macApp);
+            EditorApplication.delayCall += () => BuildZipperRunner.UploadManualBuild(windowsFolder, macApp, linuxFolder);
         }
     }
 }

@@ -3,18 +3,21 @@
   "output_dir": "dist",
   "google_drive": {
     "enabled": true,
-    "root_folder": "Oyun Buildleri",
-    "share_with_link": true,
+    "root_folder": "Game Builds",
+    "share_with_link": false,
     "credentials_file": "secrets/credentials.json",
     "token_file": "secrets/token.json"
   },
   "github": {
     "enabled": true,
-    "repo": "Kevemito0/OYUN-REPON",
-    "token": "",
+    "repo": "your-name/your-game",
+    "token_file": "secrets/github_token.txt",
     "tag_prefix": "v",
     "target": "",
     "draft": false,
     "prerelease": false
+  },
+  "godot": {
+    "executable": ""
   }
 }

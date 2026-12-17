@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-from buildzipper.zipper import ZipError, find_mac_app, find_windows_build, make_zip
+from buildzipper.zipper import ZipError, find_mac_build, find_windows_build, make_zip
 
 
 def _write(path, data=b"x", mode=0o644):
@@ -49,12 +49,12 @@ def test_find_windows_build_rejects_folder_without_game_exe(tmp_path):
         find_windows_build(tmp_path)
 
 
-def test_find_mac_app(mac_build):
+def test_find_mac_build(mac_build):
     app = mac_build / "MyGame.app"
-    assert find_mac_app(app) == app
-    assert find_mac_app(mac_build) == app
+    assert find_mac_build(app) == app
+    assert find_mac_build(mac_build) == app
     with pytest.raises(ZipError):
-        find_mac_app(mac_build / "Missing.app")
+        find_mac_build(mac_build / "Missing.app")
 
 
 def test_windows_zip_skips_do_not_ship_folders(windows_build, tmp_path):
@@ -68,7 +68,7 @@ def test_windows_zip_skips_do_not_ship_folders(windows_build, tmp_path):
 
 
 def test_mac_zip_marks_binaries_executable(mac_build, tmp_path):
-    app = find_mac_app(mac_build)
+    app = find_mac_build(mac_build)
     dest = make_zip(app, tmp_path / "m.zip", root_name=app.name, unix_permissions=True, log=lambda m: None)
     with zipfile.ZipFile(dest) as zf:
         infos = {i.filename: i for i in zf.infolist()}
