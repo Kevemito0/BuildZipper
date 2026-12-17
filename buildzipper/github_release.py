@@ -9,7 +9,9 @@ from urllib.parse import quote
 
 import requests
 
+from .config import is_valid_repo
 from .naming import format_size
+from .security import redact
 
 API = "https://api.github.com"
 MAX_ASSET_SIZE = 2 * 1024**3  # GitHub limit: each release file must be smaller than 2 GiB
@@ -50,15 +52,15 @@ class _ProgressFile:
 
 class GitHubReleases:
     def __init__(self, repo: str, token: str, *, log: Callable[[str], None] = print, session=None):
-        if not repo or repo.count("/") != 1 or repo.endswith("/OYUN-REPON"):
+        if not is_valid_repo(repo):
             raise GitHubError(
-                "config.json → github.repo alanına release'lerin gideceği repoyu "
-                "'kullanici/repo' şeklinde yazın (örnek: Kevemito0/OyunAdi)."
+                "Set github.repo in config.json to the repository that should get the releases, "
+                "as 'owner/repo' (example: your-name/your-game)."
             )
         if not token:
             raise GitHubError(
-                "GitHub token bulunamadı. config.json → github.token alanına token'ı yapıştırın "
-                "(README → 'GitHub token')."
+                "No GitHub token found. Run 'buildzipper init', or save the token in "
+                "secrets/github_token.txt (see docs/github.md)."
             )
         self.repo = repo
         self.log = log
@@ -78,11 +80,9 @@ class GitHubReleases:
         return self._request("GET", f"{API}/repos/{self.repo}").json()
 
     def find_release(self, tag: str) -> dict | None:
-        resp = self.session.get(f"{API}/repos/{self.repo}/releases/tags/{quote(tag, safe='')}", timeout=60)
+        resp = self._request("GET", f"{API}/repos/{self.repo}/releases/tags/{quote(tag, safe='')}", ok=(200, 404))
         if resp.status_code == 200:
             return resp.json()
-        if resp.status_code != 404:
-            raise GitHubError(self._explain(resp))
         # Draft releases have no tag yet, so the endpoint above can't find them.
         for page in range(1, 6):
             releases = self._request(
@@ -111,15 +111,18 @@ class GitHubReleases:
         size = path.stat().st_size
         if size >= MAX_ASSET_SIZE:
             raise GitHubError(
-                f"{path.name} {format_size(size)}; GitHub release dosyaları 2 GB'tan küçük olmalı. "
-                "Bu dosya sadece Google Drive'a yüklenebilir."
+                f"{path.name} is {format_size(size)}; GitHub release files must be smaller than 2 GB. "
+                "This file can only be uploaded to Google Drive."
             )
         for asset in release.get("assets", []):
             if asset.get("name") == path.name:
-                self.log(f"  Release'te aynı isimli dosya var, değiştiriliyor: {path.name}")
+                self.log(f"  The release already has a file with this name, replacing it: {path.name}")
                 self._request("DELETE", f"{API}/repos/{self.repo}/releases/assets/{asset['id']}", ok=(204,))
 
         upload_url = release["upload_url"].split("{", 1)[0]
+        if not upload_url.startswith("https://uploads.github.com/"):
+            # Never send the token anywhere but GitHub.
+            raise GitHubError(f"Unexpected upload address from GitHub: {upload_url}")
         with _ProgressFile(path, self.log) as body:
             resp = self._request(
                 "POST",
@@ -130,7 +133,10 @@ class GitHubReleases:
                 timeout=(30, 600),
                 ok=(201,),
             )
-        return resp.json()
+        asset = resp.json()
+        if asset.get("size") not in (None, size):
+            raise GitHubError(f"{path.name} was not uploaded completely ({asset.get('size')} of {size} bytes). Try again.")
+        return asset
 
     # ---- helpers ----
 
@@ -138,7 +144,7 @@ class GitHubReleases:
         try:
             resp = self.session.request(method, url, timeout=timeout, **kwargs)
         except requests.RequestException as e:
-            raise GitHubError(f"GitHub'a bağlanılamadı: {e}") from None
+            raise GitHubError(redact(f"Could not connect to GitHub: {e}")) from None
         if resp.status_code not in ok:
             raise GitHubError(self._explain(resp))
         return resp
@@ -148,13 +154,14 @@ class GitHubReleases:
             message = resp.json().get("message", "")
         except ValueError:
             message = resp.text[:200]
+        message = redact(message)
         if resp.status_code == 401:
-            return "GitHub token geçersiz ya da süresi dolmuş. Yeni token oluşturup config.json'a yazın."
+            return "The GitHub token is invalid or has expired. Create a new one (see docs/github.md)."
         if resp.status_code in (403, 404):
             return (
-                f"GitHub '{self.repo}' reposuna erişilemedi ({resp.status_code}: {message}).\n"
-                "      Repo adını ve token'ın bu repo için 'Contents: Read and write' iznini kontrol edin."
+                f"Could not access the GitHub repository '{self.repo}' ({resp.status_code}: {message}).\n"
+                "      Check the repository name and that the token has 'Contents: Read and write' for it."
             )
         if resp.status_code == 422:
-            return f"GitHub isteği reddetti (422): {message}. {resp.text[:300]}"
-        return f"GitHub API hatası ({resp.status_code}): {message}"
+            return f"GitHub rejected the request (422): {message}. {redact(resp.text[:300])}"
+        return f"GitHub API error ({resp.status_code}): {message}"

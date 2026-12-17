@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
+from .security import protect_file, write_secret
+
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 FOLDER_MIME = "application/vnd.google-apps.folder"
 CHUNK_SIZE = 16 * 1024 * 1024  # must be a multiple of 256 KB
@@ -36,10 +38,11 @@ def load_credentials(
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
     except ImportError:
-        raise DriveError("Google kütüphaneleri yüklü değil. Önce setup.bat / setup.sh çalıştırın.") from None
+        raise DriveError("Google libraries are not installed. Run setup.bat / setup.sh first.") from None
 
     creds = None
     if token_file.exists():
+        protect_file(token_file)
         try:
             creds = Credentials.from_authorized_user_file(str(token_file), SCOPES)
         except ValueError:
@@ -53,20 +56,20 @@ def load_credentials(
             _save_token(token_file, creds)
             return creds
         except RefreshError:
-            log("Google oturumunun süresi dolmuş, yeniden giriş gerekiyor.")
+            log("Your Google session has expired; you need to sign in again.")
 
     if not interactive:
         raise DriveError(
-            "Google'a giriş yapılmamış. Unity'de 'Google'a Giriş Yap' butonuna basın "
-            "ya da şunu çalıştırın: buildzipper auth"
+            "Not signed in to Google. Click 'Sign in to Google' in the Unity / Godot panel, "
+            "or run: buildzipper auth"
         )
     if not credentials_file.exists():
         raise DriveError(
-            f"Google OAuth dosyası bulunamadı: {credentials_file}\n"
-            "      README'deki 'Google Drive bağlantısı' adımlarını izleyip indirdiğiniz JSON'u buraya koyun."
+            f"Google OAuth client file not found: {credentials_file}\n"
+            "      Follow docs/google-drive.md and save the downloaded JSON file at this path."
         )
 
-    log("Tarayıcıda Google giriş sayfası açılıyor... (açılmazsa aşağıdaki linki kopyalayın)")
+    log("Opening the Google sign-in page in your browser... (if it doesn't open, copy the link below)")
     flow = InstalledAppFlow.from_client_secrets_file(str(credentials_file), SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True)
     _save_token(token_file, creds)
@@ -74,8 +77,8 @@ def load_credentials(
 
 
 def _save_token(token_file: Path, creds) -> None:
-    token_file.parent.mkdir(parents=True, exist_ok=True)
-    token_file.write_text(creds.to_json(), encoding="utf-8")
+    # The token grants access to the files this tool created: keep it private to this user.
+    write_secret(token_file, creds.to_json())
 
 
 def _quote(value: str) -> str:
@@ -107,9 +110,9 @@ class DriveClient:
         return self.service.files().create(body=body, fields="id").execute()["id"]
 
     def share_with_link(self, file_id: str) -> None:
-        """Anyone with the link can view (and download)."""
+        """Anyone with the link can view (and download). Never makes the file searchable."""
         self.service.permissions().create(
-            fileId=file_id, body={"type": "anyone", "role": "reader"}, fields="id"
+            fileId=file_id, body={"type": "anyone", "role": "reader", "allowFileDiscovery": False}, fields="id"
         ).execute()
 
     def upload_file(self, path: Path, folder_id: str, log: Callable[[str], None] = print) -> dict:
@@ -122,7 +125,7 @@ class DriveClient:
         media = MediaFileUpload(str(path), mimetype="application/zip", chunksize=CHUNK_SIZE, resumable=True)
         files = self.service.files()
         if existing:
-            log(f"  Drive'da aynı isimli dosya var, üzerine yazılıyor: {path.name}")
+            log(f"  A file with this name is already in Drive, replacing it: {path.name}")
             request = files.update(fileId=existing[0]["id"], media_body=media, fields="id, webViewLink")
         else:
             request = files.create(

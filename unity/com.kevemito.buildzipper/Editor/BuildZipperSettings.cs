@@ -19,6 +19,7 @@ namespace BuildZipper.Editor
         public string configFile = "config.json";
         public bool buildWindows = true;
         public bool buildMac = true;
+        public bool buildLinux;
         public bool developmentBuild;
         public bool uploadToDrive = true;
         public bool uploadToGitHub = true;
@@ -53,7 +54,7 @@ namespace BuildZipper.Editor
                 }
                 catch (Exception e)
                 {
-                    Debug.LogWarning($"[BuildZipper] {SettingsPath} okunamadı, varsayılan ayarlar kullanılıyor: {e.Message}");
+                    Debug.LogWarning($"[BuildZipper] Could not read {SettingsPath}, using default settings: {e.Message}");
                 }
             }
             return settings;

@@ -1,8 +1,11 @@
 {
   "name": "com.kevemito.buildzipper",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "displayName": "Build Zipper",
-  "description": "Windows ve macOS build'lerini tek tıkla alır, zipler; Google Drive'a ve GitHub Releases'a versiyonlu olarak yükler. Yükleme için buildZipper reposundaki Python aracını kullanır.",
+  "description": "One-click Windows, macOS and Linux builds, zipped and uploaded to Google Drive and GitHub Releases as a versioned release. Uses the buildZipper Python tool for uploading.",
+  "documentationUrl": "https://github.com/Kevemito0/buildZipper#readme",
+  "license": "MIT",
+  "keywords": ["build", "release", "github", "google drive", "zip", "ci"],
   "unity": "2021.3",
   "author": {
     "name": "Kevemito0"

@@ -33,19 +33,19 @@ def test_format_size():
 
 def test_new_body_contains_lines_and_notes():
     lines = {"Windows": download_line("Windows", "a.zip", 2048, "https://drive/x")}
-    body = new_body(lines, notes="Yeni bölüm", unity_version="2022.3.1f1", now=datetime(2026, 1, 2, 3, 4))
+    body = new_body(lines, notes="New level", engine="Unity 2022.3.1f1", now=datetime(2026, 1, 2, 3, 4))
     assert "[Google Drive](https://drive/x)" in body
     assert "<!-- bz:Windows -->" in body
-    assert "Yeni bölüm" in body
+    assert "New level" in body
     assert "Unity 2022.3.1f1 · 2026-01-02 03:04" in body
 
 
 def test_merge_body_replaces_and_appends_platform_lines():
-    first = new_body({"Windows": download_line("Windows", "old.zip", 1)}, notes="Notlar burada")
+    first = new_body({"Windows": download_line("Windows", "old.zip", 1)}, notes="Notes here")
     mac = download_line("macOS", "m.zip", 1)
     merged = merge_body(first, {"macOS": mac})
-    assert "old.zip" in merged and "m.zip" in merged and "Notlar burada" in merged
-    assert merged.index("old.zip") < merged.index("m.zip") < merged.index("Notlar burada")
+    assert "old.zip" in merged and "m.zip" in merged and "Notes here" in merged
+    assert merged.index("old.zip") < merged.index("m.zip") < merged.index("Notes here")
 
     win = download_line("Windows", "new.zip", 1)
     merged_again = merge_body(merged, {"Windows": win})
@@ -54,13 +54,14 @@ def test_merge_body_replaces_and_appends_platform_lines():
 
 
 def test_merge_body_without_markers_prepends_downloads():
-    merged = merge_body("Elle yazılmış açıklama", {"Windows": download_line("Windows", "w.zip", 1)})
-    assert merged.startswith("## İndir")
-    assert merged.rstrip().endswith("Elle yazılmış açıklama")
+    merged = merge_body("Hand-written description", {"Windows": download_line("Windows", "w.zip", 1)})
+    assert merged.startswith("## Downloads")
+    assert merged.rstrip().endswith("Hand-written description")
 
 
 def test_load_config_merges_defaults_and_resolves_paths(tmp_path, monkeypatch):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("BUILDZIPPER_GITHUB_TOKEN", raising=False)
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(json.dumps({"github": {"repo": "https://github.com/a/b.git"}}), encoding="utf-8")
     cfg = load_config(cfg_file)
@@ -78,7 +79,7 @@ def test_load_config_errors(tmp_path):
         load_config(tmp_path / "missing.json")
     bad = tmp_path / "bad.json"
     bad.write_text('{"github": {"repo": "a/b",}}', encoding="utf-8")
-    with pytest.raises(ConfigError, match="satır"):
+    with pytest.raises(ConfigError, match="line"):
         load_config(bad)
 
 

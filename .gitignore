@@ -12,3 +12,17 @@ __pycache__/
 # Output
 /dist/
 *.zip.part
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Extra safety: credential files anywhere in this repo
+.env
+*.pem
+*.key
+credentials.json
+client_secret*.json
+token.json
+github_token*

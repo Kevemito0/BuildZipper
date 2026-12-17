@@ -7,8 +7,11 @@ import unicodedata
 
 WINDOWS = "Windows"
 MAC = "macOS"
+LINUX = "Linux"
+PLATFORMS = (WINDOWS, MAC, LINUX)
 
-_TURKISH = str.maketrans("çÇğĞıİöÖşŞüÜ", "cCgGiIoOsSuU")
+# Letters NFKD can't split into an ASCII base letter + accent.
+_TRANSLITERATE = str.maketrans({"ı": "i", "İ": "I", "ß": "ss", "ø": "o", "Ø": "O", "æ": "ae", "Æ": "AE", "ł": "l", "Ł": "L"})
 _VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z._+-]*$")
 
 
@@ -21,17 +24,17 @@ def normalize_version(version: str) -> str:
     v = (version or "").strip()
     if len(v) > 1 and v[0] in "vV" and v[1].isdigit():
         v = v[1:]
-    if not _VERSION_RE.match(v):
+    if not _VERSION_RE.match(v) or len(v) > 64 or ".." in v or v.endswith((".", ".lock")):
         raise VersionError(
-            f"Geçersiz versiyon: '{version}'. Rakamla başlamalı; sadece harf, rakam ve . - _ + "
-            "kullanın (örnek: 1.0.0)."
+            f"Invalid version: '{version}'. It must start with a digit and may only contain "
+            "letters, digits and . - _ +  (example: 1.0.0)."
         )
     return v
 
 
 def safe_name(name: str) -> str:
-    """Product name -> ASCII file-name friendly text ('Şahane Oyun' -> 'Sahane_Oyun')."""
-    text = unicodedata.normalize("NFKD", (name or "").translate(_TURKISH))
+    """Product name -> ASCII, file-name friendly text ('Şahane Oyun' -> 'Sahane_Oyun')."""
+    text = unicodedata.normalize("NFKD", (name or "").translate(_TRANSLITERATE))
     text = text.encode("ascii", "ignore").decode("ascii")
     text = re.sub(r"\s+", "_", text.strip())
     text = re.sub(r"[^A-Za-z0-9._-]", "", text).strip("._-")
