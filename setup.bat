@@ -5,13 +5,13 @@ cd /d "%~dp0"
 echo [1/3] Creating the Python virtual environment (.venv)...
 where py >nul 2>nul
 if %errorlevel%==0 (
-    py -3 -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>nul && py -3 -m venv .venv
+    py -3 -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>nul && py -3 -m venv .venv
 ) else (
-    python -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>nul && python -m venv .venv
+    python -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>nul && python -m venv .venv
 )
 if not exist ".venv\Scripts\python.exe" (
     echo.
-    echo ERROR: Python 3.9 or newer was not found.
+    echo ERROR: Python 3.10 or newer was not found.
     echo Install it from https://www.python.org/downloads/
     echo During setup, tick the "Add python.exe to PATH" box.
     pause

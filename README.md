@@ -8,7 +8,7 @@ Builds Windows, macOS and Linux versions of your game, zips them correctly, and 
 **GitHub Releases** and **Google Drive**, with download links and checksums written into the release.
 
 [![Tests](https://github.com/Kevemito0/buildZipper/actions/workflows/tests.yml/badge.svg)](https://github.com/Kevemito0/buildZipper/actions/workflows/tests.yml)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Unity 2021.3+](https://img.shields.io/badge/Unity-2021.3%2B-000000?logo=unity)
 ![Godot 4.2+](https://img.shields.io/badge/Godot-4.2%2B-478CBF?logo=godotengine&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -62,7 +62,7 @@ uploading in a terminal window, so you can watch the progress and keep working i
 
 ## 🚀 Quick start
 
-**You need:** [Python 3.9+](https://www.python.org/downloads/) (on Windows tick *"Add python.exe to PATH"*),
+**You need:** [Python 3.10+](https://www.python.org/downloads/) (on Windows tick *"Add python.exe to PATH"*),
 and Unity 2021.3+ or Godot 4.2+.
 
 ### 1. Download and install the tool (once per computer)

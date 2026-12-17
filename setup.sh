@@ -5,11 +5,11 @@ cd "$(dirname "$0")"
 
 PYTHON="${PYTHON:-python3}"
 if ! command -v "$PYTHON" >/dev/null 2>&1; then
-    echo "ERROR: python3 not found. Install Python 3.9 or newer from https://www.python.org/downloads/" >&2
+    echo "ERROR: python3 not found. Install Python 3.10 or newer from https://www.python.org/downloads/" >&2
     exit 1
 fi
-if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
-    echo "ERROR: Python 3.9 or newer is needed (found $("$PYTHON" --version 2>&1))." >&2
+if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+    echo "ERROR: Python 3.10 or newer is needed (found $("$PYTHON" --version 2>&1))." >&2
     exit 1
 fi
 

@@ -11,6 +11,7 @@
   upload address check; warning for secret-looking files in builds; Drive link sharing off by default.
 - SHA-256 checksums in the release description and size check after upload.
 - macOS builds can be given as a `.zip` that already contains the `.app` (Godot's macOS export).
+- Python 3.10 or newer is now required (3.9 is end-of-life).
 - Everything translated to English; new documentation in `docs/`.
 - Unity: Linux-editor terminal support; `--engine` replaces `--unity-version` (still accepted).
 
